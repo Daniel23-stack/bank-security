@@ -1,0 +1,6 @@
+@FraudDecision.API_HostAddress = http://localhost:5152
+
+GET {{FraudDecision.API_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

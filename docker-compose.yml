@@ -1,0 +1,112 @@
+version: '3.8'
+
+services:
+  mongodb:
+    image: mongo:7.0
+    container_name: fraud-detection-mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      MONGO_INITDB_DATABASE: FraudDetection
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - fraud-detection-network
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: fraud-detection-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    networks:
+      - fraud-detection-network
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  transactions-api:
+    build:
+      context: ./src/Transactions.API
+      dockerfile: Dockerfile
+    container_name: fraud-detection-transactions-api
+    ports:
+      - "5256:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - DatabaseSettings__ConnectionString=mongodb://mongodb:27017
+      - RabbitMqSettings__HostName=rabbitmq
+    depends_on:
+      - mongodb
+      - rabbitmq
+    networks:
+      - fraud-detection-network
+
+  fraud-decision-api:
+    build:
+      context: ./src/FraudDecision.API
+      dockerfile: Dockerfile
+    container_name: fraud-detection-decision-api
+    ports:
+      - "5257:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - DatabaseSettings__ConnectionString=mongodb://mongodb:27017
+      - RabbitMqSettings__HostName=rabbitmq
+    depends_on:
+      - mongodb
+      - rabbitmq
+    networks:
+      - fraud-detection-network
+
+  notification-api:
+    build:
+      context: ./src/Notification.API
+      dockerfile: Dockerfile
+    container_name: fraud-detection-notification-api
+    ports:
+      - "5258:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - RabbitMqSettings__HostName=rabbitmq
+    depends_on:
+      - rabbitmq
+    networks:
+      - fraud-detection-network
+
+  ml-service:
+    build:
+      context: ./src/ml-service
+      dockerfile: Dockerfile
+    container_name: fraud-detection-ml-service
+    ports:
+      - "8000:8000"
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_PORT=5672
+      - RABBITMQ_USER=guest
+      - RABBITMQ_PASSWORD=guest
+      - RABBITMQ_EXCHANGE=fraud_detection_exchange
+      - RABBITMQ_QUEUE=transaction_queue
+      - FRAUD_SCORE_QUEUE=fraud_score_queue
+    depends_on:
+      - rabbitmq
+    networks:
+      - fraud-detection-network
+
+volumes:
+  mongodb_data:
+  rabbitmq_data:
+
+networks:
+  fraud-detection-network:
+    driver: bridge
+
+
